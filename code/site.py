@@ -30,6 +30,9 @@ MODS = [("rhythm_of_the_badge_mod", "The Rhythm Of The Badge (MOD mix)",
          "Eurodance, 134 BPM, E minor: our diva as 8-bit samples, a hoover made in code playing the 3-3-2 riff"),
         ("can_you_tell_mod", "Can You Tell? (MOD mix)",
          "Eurodance, 136 BPM, C minor: our chorus vocals as 8-bit samples, stacked M1 piano chords"),
+        ("flash_the_c6_mod", "Flash The C Six (MOD mix)",
+         "Digital hardcore, 174 BPM, F minor: the song's own shouts and the 666 as 8-bit samples, a gabber kick, a "
+         "jungle break, noise guitar and a chip square made in code, ProTracker effects as the glitches"),
         ("floppy_hardcore", "Floppy Hardcore", "Early rave, 1991 style, 134 BPM, A minor: a break, a bass, M1 piano "
          "arpeggios, orchestra hits"),
         ("minor_disk", "Minor Disk", "An Amiga demo tune, 125 BPM, A minor: drums on one channel, arpeggio chords, a "
