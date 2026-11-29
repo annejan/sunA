@@ -6,7 +6,8 @@ sloperator_mod.py   writes out/sloperator_mod.mod and .mp3
 
 The vocals: Sloperator (code/renders/ace/gags/sloperator: our words, ACE-Step) rendered again from the same audio
 codes with the XL SFT DiT in BF16 (the user: "the XL has good vocals, but the music sits very echoic in the
-background"), the voice split off with Mel-Band RoFormer and kept in stems/ (not in git). 4-bar phrases at 8 287 Hz
+background"), the voice split off with BS-RoFormer (cleaner than Mel-Band: 22 dB less band between the words;
+run in 20 s pieces with num_overlap=1, or the GPU resets) and kept in stems/ (not in git). 4-bar phrases at 8 287 Hz
 (trigger on C-2): half the bytes of 16 574 Hz, and the dull top of an Amiga sample.
 
 v1 was "slap: no drums" (a break and a bass). Now:
