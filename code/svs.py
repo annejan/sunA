@@ -34,6 +34,7 @@ CLI = os.path.expanduser("~/Projects/audiocpp-src/build/bin/audiocpp_cli")
 MODEL = os.path.expanduser("~/Projects/audiocpp-models/SoulX-Singer-GGUF/soulx-singer-q8_0.gguf")
 CMUDICT = os.path.expanduser("~/Projects/audiocpp-models/SoulX-Singer-source/cmudict.dict")
 LOCK = os.path.join(HERE, "renders", ".gpu.lock")
+BACKEND = os.environ.get("SVS_BACKEND", "vulkan")    # SVS_BACKEND=cpu: no iGPU
 SR = 24000
 NAMES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _CMU = None
@@ -164,7 +165,7 @@ def sing(ref, lines, bpm, lead=0.0, seed=2026):
         tgt, out = os.path.join(d, "target.json"), os.path.join(d, "out.wav")
         json.dump(metadata(score(lines, bpm, lead), None, "target"), open(tgt, "w"))
         r = subprocess.run(["flock", LOCK, CLI, "--task", "gen", "--family", "soulx_singer", "--model", MODEL,
-                            "--backend", "vulkan", "--threads", "8", "--voice-ref", base + ".wav",
+                            "--backend", BACKEND, "--threads", "8", "--voice-ref", base + ".wav",
                             "--request-option", f"reference_metadata_file={base}.json",
                             "--request-option", f"target_metadata_file={tgt}", "--request-option", "control=score",
                             "--request-option", f"seed={seed}", "--out", out], capture_output=True, text=True)
@@ -209,7 +210,7 @@ def render_notes(ref, notes, sr_out, seed=2026, max_chunk=16.0, min_gap=.5, leve
             tgt, out = os.path.join(tmp, "t.json"), os.path.join(tmp, "o.wav")
             json.dump(metadata(sc, None, "chunk"), open(tgt, "w"))
             r = subprocess.run(["flock", LOCK, CLI, "--task", "gen", "--family", "soulx_singer", "--model", MODEL,
-                                "--backend", "vulkan", "--threads", "8", "--voice-ref", base + ".wav",
+                                "--backend", BACKEND, "--threads", "8", "--voice-ref", base + ".wav",
                                 "--request-option", f"reference_metadata_file={base}.json",
                                 "--request-option", f"target_metadata_file={tgt}",
                                 "--request-option", "control=score", "--request-option", f"seed={seed}",
