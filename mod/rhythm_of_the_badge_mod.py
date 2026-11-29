@@ -27,19 +27,7 @@ BPM = 134
 R = mod.C3_RATE
 
 
-def hoover(seconds=1.6, hz=261.63):
-    """The hoover: three detuned saws and a sub saw an octave down, scooping up two semitones in 60 ms, filtered a
-    little; C (C4) on C-3, looped over its body."""
-    t = np.arange(int(seconds * R)) / R
-    scoop = 2 ** (-2 / 12 * np.exp(-t / .03))
-    y = np.zeros(len(t))
-    for det, a in ((-.012, .6), (0, 1.0), (.013, .6), (-.5, .7)):        # .5: the sub, an octave down
-        f = hz * (1 + det) * scoop if det > -.4 else hz / 2 * scoop
-        ph = np.cumsum(f / R)
-        y += a * (2 * (ph % 1) - 1)
-    from scipy import signal
-    y = signal.sosfilt(signal.butter(2, 5500, fs=R, output="sos"), y)
-    return mod.int8(y * np.minimum(t / .004, 1), .9)
+hoover = mod.hoover
 
 
 m = mod.Module("rhythm of the badge mod")

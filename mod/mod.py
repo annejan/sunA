@@ -205,9 +205,14 @@ def stack(path, notes, seconds=.9, peak=.95):
     return int8(y, peak)
 
 
-def phrases(wav, bpm, bars_each=2, count=4, tail_bars=.5, highpass=120):
-    """A rendered vocal stem (WAV, from the bar the cut starts on) cut into `count` phrases of `bars_each` bars, at
-    16 574 Hz: triggered on C-3 each keeps its pitch and tempo. One gain for all, so they keep their balance."""
+def phrases(wav, bpm, bars_each=2, count=4, tail_bars=.5, highpass=120, start_bar=0, gain_ref=None, rate=None,
+            offset=0.0):
+    """A vocal stem (WAV on the beat grid) cut into `count` phrases of `bars_each` bars from `start_bar`, at
+    16 574 Hz: triggered on C-3 each keeps its pitch and tempo. One gain for all, so they keep their balance
+    (gain_ref: a peak to share with other calls on the same stem). rate: another sample rate, e.g. PAL / 428
+    (8 287 Hz: trigger on C-2; half the bytes, an Amiga's dull top). offset: seconds from the file's start to its
+    first downbeat (measure it: an ACE-Step master is not always on 0, nor at the tempo it was asked for)."""
+    rate = rate or C3_RATE
     import wave
     from scipy import signal
     if not os.path.exists(wav):
@@ -218,19 +223,70 @@ def phrases(wav, bpm, bars_each=2, count=4, tail_bars=.5, highpass=120):
     with wave.open(wav) as w:
         sr, ch, n = w.getframerate(), w.getnchannels(), w.getnframes()
         x = np.frombuffer(w.readframes(n), "<i2").astype(float).reshape(-1, ch).mean(1) / 32768
-    up, down = int(round(C3_RATE * 2)), sr * 2
+    up, down = int(round(rate * 2)), sr * 2
     g = np.gcd(up, down)
     y = signal.resample_poly(x, up // g, down // g)
-    y = signal.sosfilt(signal.butter(2, highpass, "high", fs=C3_RATE, output="sos"), y)
+    y = signal.sosfilt(signal.butter(2, highpass, "high", fs=rate, output="sos"), y)
     bar = 240 / bpm
     out = []
     for k in range(count):
-        a = int(bars_each * k * bar * C3_RATE)
-        b = int((bars_each * (k + 1) + (tail_bars if k == count - 1 else 0)) * bar * C3_RATE)
-        seg = y[a:b].copy()
-        f = int(.01 * C3_RATE)
+        a = int((offset + (start_bar + bars_each * k) * bar) * rate)
+        b = int((offset + (start_bar + bars_each * (k + 1) + (tail_bars if k == count - 1 else 0)) * bar) * rate)
+        seg = y[max(a, 0):b].copy()
+        if a < 0:                                        # before the file's start: silence
+            seg = np.concatenate([np.zeros(-a), seg])
+        f = int(.01 * rate)
         seg[:f] *= np.linspace(0, 1, f)
         seg[-f:] *= np.linspace(1, 0, f)
         out.append(seg)
-    peak = max(np.abs(s).max() for s in out)
+    peak = gain_ref or max(np.abs(s).max() for s in out)
     return [(s / peak * 127 * .98).round().clip(-128, 127).astype(np.int8) for s in out]
+
+
+def gabber_kick(seconds=.32, drive=4.0):
+    """A hardcore kick made here: a sine sweeping from 170 Hz down to 50, driven hard into tanh, and a click; for
+    C-3. The 1991-93 sound before the full gabber distortion."""
+    R = C3_RATE
+    t = np.arange(int(seconds * R)) / R
+    f = 50 + 120 * np.exp(-t / .025)
+    body = np.sin(2 * np.pi * np.cumsum(f) / R) * np.exp(-t / .16)
+    click = np.random.default_rng(7).standard_normal(len(t)) * np.exp(-t / .0015) * .6
+    return int8(np.tanh(drive * (body + click)), .97)
+
+
+def hoover(seconds=1.6, hz=261.63):
+    """A hoover made here: three detuned saws and a sub saw an octave down, scooping up two semitones in 60 ms,
+    a little filtered; C (C4) on C-3. Loop it over its body: loop=(0.3 s, the rest)."""
+    from scipy import signal
+    R = C3_RATE
+    t = np.arange(int(seconds * R)) / R
+    scoop = 2 ** (-2 / 12 * np.exp(-t / .03))
+    y = np.zeros(len(t))
+    for det, a in ((-.012, .6), (0, 1.0), (.013, .6), (-.5, .7)):        # .5: the sub, an octave down
+        f = hz * (1 + det) * scoop if det > -.4 else hz / 2 * scoop
+        ph = np.cumsum(f / R)
+        y += a * (2 * (ph % 1) - 1)
+    y = signal.sosfilt(signal.butter(2, 5500, fs=R, output="sos"), y)
+    return int8(y * np.minimum(t / .004, 1), .9)
+
+
+def beat_near(wav, t, bpm, window=6.0, lo=40, hi=120):
+    """The time (s) of the kick beat nearest to t in a stem with drums: the phase of its kick onsets folded on the
+    beat, in a window around t. A generated song (ACE-Step) drifts a little from the tempo it was asked for: align
+    each cut on its own instead of trusting one offset for the whole song."""
+    import wave
+    from scipy import signal
+    with wave.open(wav) as w:
+        sr, ch = w.getframerate(), w.getnchannels()
+        w.setpos(max(0, int((t - window / 2) * sr)))
+        t0 = max(0.0, t - window / 2)
+        x = np.frombuffer(w.readframes(int(window * sr)), "<i2").astype(float).reshape(-1, ch).mean(1)
+    b = signal.sosfilt(signal.butter(4, [lo, hi], btype="band", fs=sr, output="sos"), x)
+    h = sr // 1000
+    v = np.log(np.sqrt(np.add.reduceat(b ** 2, np.arange(0, len(b) - h, h)) / h) + 1e-6)
+    o = np.maximum(np.diff(v), 0)
+    P = 60 / bpm
+    tt = t0 + np.arange(len(o)) / 1000
+    ph = (np.angle(np.sum(o * np.exp(2j * np.pi * tt / P))) / (2 * np.pi) * P) % P
+    k = np.round((t - ph) / P)
+    return float(ph + k * P)
