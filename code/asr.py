@@ -16,6 +16,12 @@ import re
 import sys
 
 MODEL = os.environ.get("WHISPER_MODEL", "base.en")
+# ASR=npu: Whisper v3 turbo on the NPU through a FastFlowLM server (flm serve qwen3.5:9b --asr 1 --port 52627), free
+# while the GPU renders; far better than base.en, and it hears Dutch (ASR_LANG=nl): Lego Op De Vloer's 2:20 word for
+# word in 38 s, where base.en heard nothing useful
+BACKEND = os.environ.get("ASR", "cpu")
+NPU_URL = os.environ.get("ASR_NPU_URL", "http://127.0.0.1:52627/v1/audio/transcriptions")
+LANG = os.environ.get("ASR_LANG", "en")
 VAD = os.environ.get("WHISPER_VAD", "0") == "1"     # the voice-activity filter drops singing over music
 _model = None
 
@@ -45,6 +51,8 @@ def hear(path, t0=None, t1=None):
     """[(start, end, text)] of what the recognizer hears (from t0 to t1 seconds only, if given; times stay song
     times). No context carried from one stretch to the next: one misheard line must not drag the next along."""
     global _model
+    if BACKEND == "npu":
+        return _hear_npu(path, t0, t1)
     if _model is None:
         from faster_whisper import WhisperModel
         _model = WhisperModel(MODEL, device="cpu", compute_type="int8")
@@ -61,6 +69,25 @@ def hear(path, t0=None, t1=None):
     segments, _ = _model.transcribe(x, language="en", vad_filter=VAD, beam_size=5,
                                     condition_on_previous_text=False, temperature=0.0)
     return [(s.start + off, s.end + off, s.text.strip()) for s in segments]
+
+
+def _hear_npu(path, t0=None, t1=None):
+    """hear() through the NPU's Whisper v3 (FastFlowLM, OpenAI-style /v1/audio/transcriptions)."""
+    import json
+    import subprocess
+    import tempfile
+    cmd = ["ffmpeg", "-v", "error", "-y"] + (["-ss", str(t0), "-to", str(t1)] if t0 is not None else []) + \
+          ["-i", path, "-ac", "1", "-ar", "16000"]
+    with tempfile.TemporaryDirectory() as d:
+        wav = os.path.join(d, "in.wav")
+        subprocess.run(cmd + [wav], check=True)
+        r = subprocess.run(["curl", "-s", "-m", "900", NPU_URL, "-F", f"file=@{wav}", "-F", "model=whisper-v3:turbo",
+                            "-F", f"language={LANG}", "-F", "response_format=verbose_json"],
+                           capture_output=True, text=True)
+    if r.returncode or not r.stdout.strip():
+        raise SystemExit(f"no answer from {NPU_URL}: start it with: flm serve qwen3.5:9b --asr 1 --port 52627")
+    off = max(t0, 0.0) if t0 is not None else 0.0
+    return [(sg["start"] + off, sg["end"] + off, sg["text"].strip()) for sg in json.loads(r.stdout)["segments"]]
 
 
 def sheet_text(sheet):
