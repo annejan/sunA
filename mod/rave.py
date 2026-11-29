@@ -59,38 +59,98 @@ def voicing(name, lo=59, hi=74):
     return [n if n <= hi else n - 12 for n in out]
 
 
+def raw8(x):
+    """Float in -1..1 to int8, without normalising (samples that must keep the same scale)."""
+    return np.clip(np.round(np.asarray(x) * 127), -128, 127).astype(np.int8)
+
+
+def noise(seconds, lo, hi, decay, seed=0):
+    t = np.arange(int(seconds * R)) / R
+    n = np.random.default_rng(seed).standard_normal(len(t))
+    n = signal.sosfilt(signal.butter(2, [lo, min(hi, R * .45)], btype="band", fs=R, output="sos"), n)
+    return n / np.abs(n).max() * np.exp(-t / decay)
+
+
+def snare_drum(seconds=.16):
+    """A 909-ish snare made here: a 190 Hz body (40 ms) and band-passed noise (70 ms)."""
+    t = np.arange(int(seconds * R)) / R
+    body = np.sin(2 * np.pi * 190 * t * (1 + .3 * np.exp(-t / .01))) * np.exp(-t / .04)
+    return mod.int8(.6 * body + noise(seconds, 900, 7000, .07, 3), .95)
+
+
 class Kit:
-    def __init__(self, m, chords, stabs=STABS, kick_drive=1.6, bass_volume=56, bass_decay=.09):
-        self.m, self.stabs = m, stabs
+    def __init__(self, m, chords, stabs=STABS, kick_drive=1.6, bass_volume=56, bass_decay=.09, style="rave",
+                 piano_volume=44, lead_volume=40, hoover_volume=42):
+        """style "rave": the QtPass party module's kit, unchanged. style "hardcore" (LGTM v6, from a measured
+        diagnosis): the kick equally loud on all four beats (v5: 4.4 dB weaker on 2 and 4, mod.mix turned it down
+        under the clap), a real open hat made here (ST-61 was a low thump) mixed into the offbeat bass samples, one
+        bass sample a chord on its own low root (G1 to F#2: v5 had no sub under A and G) so the hat no longer cuts
+        the kick's tail, a snare for rolls, a kick with a crash for the downbeats."""
+        self.m, self.stabs, self.style = m, stabs, style
+        # channels: in "hardcore" the kick goes right (channel 2) and the bass with its hat left (channel 1), so the
+        # kick and the voice (channel 4, left) sit on different sides (LGTM v6: 5.5 dB lopsided to the left)
+        self.kick_ch, self.bass_ch = (1, 0) if style == "hardcore" else (0, 1)
         kick = mod.gabber_kick(seconds=.3, drive=kick_drive)
         clap, _ = st_index.load("ST-34/claps")
-        self.kick = m.sample(kick, name="rave kick", volume=64)
-        self.kickclap = m.sample(mod.mix(kick, clap), name="kick+clap", volume=64)
-        self.hat = m.sample("ST-61/phald-hihatopen", volume=30)
-        # the bass: a saw 128 samples a period (C-3 plays C3), filtered, short; offbeat stabs
-        t = np.arange(int(.2 * R)) / R
-        b = np.tile(saw_loop(128, cycles=1), 30)[:len(t)]
-        b = signal.sosfilt(signal.butter(2, 700, fs=R, output="sos"), b) * env(t, .002, bass_decay)
-        self.bass_smp = m.sample(mod.int8(b), name="offbeat bass", volume=bass_volume)
+        if style == "hardcore":
+            k = kick.astype(float) / 127
+            c = np.zeros(len(k))
+            cl = clap.astype(float)[:len(k)] / 128
+            c[:len(cl)] = cl
+            crash = np.zeros(len(k))
+            crash[:] = noise(.3, 4500, 8000, .12, 5)[:len(k)]
+            shape = lambda x: np.tanh(1.4 * x) / np.tanh(1.4)          # the same curve on all three: equal kicks
+            self.kick = m.sample(raw8(shape(k) * .97), name="hc kick", volume=64)
+            self.kickclap = m.sample(raw8(shape(k + .75 * c) * .97), name="hc kick+clap", volume=64)
+            self.kickcrash = m.sample(raw8(shape(k + .55 * crash) * .97), name="hc kick+crash", volume=64)
+            self.snare = m.sample(snare_drum(), name="hc snare", volume=64)
+            hat = noise(.11, 6000, 8200, .045, 7)
+            self.bass_hat = {}
+            for ch in dict.fromkeys(chords):
+                f = 440 * 2 ** ((31 + (root(ch) - 7) % 12 - 69) / 12)    # G1 to F#2
+                t = np.arange(int(.2 * R)) / R
+                b = 2 * ((f * t) % 1) - 1
+                b = signal.sosfilt(signal.butter(2, 900, fs=R, output="sos"), b) * env(t, .002, bass_decay)
+                b[:len(hat)] += .35 * hat
+                self.bass_hat[ch] = m.sample(mod.int8(b, .97), name=f"hc bass+hat {ch}", volume=bass_volume)
+        else:
+            self.kick = m.sample(kick, name="rave kick", volume=64)
+            self.kickclap = m.sample(mod.mix(kick, clap), name="kick+clap", volume=64)
+            self.hat = m.sample("ST-61/phald-hihatopen", volume=30)
+            # the bass: a saw 128 samples a period (C-3 plays C3), filtered, short; offbeat stabs
+            t = np.arange(int(.2 * R)) / R
+            b = np.tile(saw_loop(128, cycles=1), 30)[:len(t)]
+            b = signal.sosfilt(signal.butter(2, 700, fs=R, output="sos"), b) * env(t, .002, bass_decay)
+            self.bass_smp = m.sample(mod.int8(b), name="offbeat bass", volume=bass_volume)
         # the lead: three detuned saws, 16 samples a period (C-3 plays about C6), looped; a pluck from it
         sup = saw_loop(16, (-1, 0, 1))
         sup = signal.sosfilt(signal.butter(1, 6000, fs=R, output="sos"), np.tile(sup, 4))[len(sup):len(sup) * 2]
-        self.lead = m.sample(mod.int8(sup, .8), name="supersaw", volume=40, loop=(0, len(sup)))
+        self.lead = m.sample(mod.int8(sup, .8 if style == "rave" else .98), name="supersaw", volume=lead_volume,
+                             loop=(0, len(sup)))
         self.lead.finetune = 2
         t = np.arange(int(.25 * R)) / R
         self.pluck = m.sample(mod.int8(np.tile(sup, 8)[:len(t)] * env(t, .002, .07)), name="pluck", volume=44)
         self.pluck.finetune = 2
         h = mod.hoover(hz=523.25)
-        self.hoover = m.sample(h, name="hoover", volume=42,
+        self.hoover = m.sample(h, name="hoover", volume=hoover_volume,
                                loop=(int(.3 * R) // 2 * 2, (len(h) - int(.3 * R)) // 2 * 2))
         # the chip square: 64 samples a period (C-3 plays about C4), looped, for 0xy arpeggios ("the crickets")
         self.chip = m.sample(mod.int8(np.tile(np.where(np.arange(64) < 32, 1.0, -1.0), 16), .6),
                              name="chip square", volume=30, loop=(0, 64 * 16))
         self.chip.finetune = 2
-        self.piano_smp = {c: m.sample(mod.stack("ST-44/m1piano8'", voicing(c)), name=f"m1 {c}", volume=44)
+        self.piano_smp = {c: m.sample(mod.stack("ST-44/m1piano8'", voicing(c)), name=f"m1 {c}", volume=piano_volume)
                           for c in dict.fromkeys(chords)}
 
     def drums(self, p, kick=True, hats=True, roll=False):
+        if self.style == "hardcore":                   # the kick alone on channel 1 (the hats ride with the bass)
+            for bar in range(4):
+                for b in range(4):
+                    if kick and not (roll and bar == 3):
+                        p.put(bar * 16 + 4 * b, self.kick_ch, "C-3", self.kickclap if b % 2 else self.kick)
+            if roll:                                   # the last bar: a snare roll, eighths then sixteenths, rising
+                for r in list(range(48, 56, 2)) + list(range(56, 64)):
+                    p.put(r, self.kick_ch, "C-3", self.snare, f"C{20 + (44 * (r - 48)) // 15:02X}")
+            return
         for bar in range(4):
             for b in range(4):
                 if kick:
@@ -102,6 +162,11 @@ class Kit:
                 p.put(r, 0, "C-3", self.kickclap, f"C{16 + 3 * (r - 48):02X}")
 
     def bass(self, p, chords):
+        if self.style == "hardcore":
+            for bar, c in enumerate(chords):
+                for k in (2, 6, 10, 14):
+                    p.put(bar * 16 + k, self.bass_ch, "C-3", self.bass_hat[c])
+            return
         for bar, c in enumerate(chords):
             for k in (2, 6, 10, 14):
                 p.put(bar * 16 + k, 1, note(35 + (root(c) - 11) % 12, BASS_BASE), self.bass_smp)   # B1 to A#2
