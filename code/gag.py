@@ -24,7 +24,12 @@ import master
 
 GAGS = os.path.join(ace.HERE, "renders", "ace", "gags")
 MODELS = {"best": dict(lm_model=ace.LM, **ace.SYNTH["sft"]),
-          "fast": dict(lm_model="acestep-5Hz-lm-1.7B-Q8_0.gguf", **ace.SYNTH["turbo"])}
+          "fast": dict(lm_model="acestep-5Hz-lm-1.7B-Q8_0.gguf", **ace.SYNTH["turbo"]),
+          "cpu": dict(lm_model=ace.LM, **ace.SYNTH["turbo"])}     # ACE_DEVICE=CPU: the 4B LM and turbo (SFT: ~30 min)
+
+
+def ace_device():
+    return ace.DEVICE
 
 
 def make(title, lyrics, style, bpm, key="A minor", lang="en", seconds=120, seed=1, fast=False, out=None, guidance=None,
@@ -37,7 +42,7 @@ def make(title, lyrics, style, bpm, key="A minor", lang="en", seconds=120, seed=
     os.makedirs(out, exist_ok=True)
     req = {"caption": style, "lyrics": lyrics, "bpm": int(bpm), "keyscale": key, "timesignature": "4",
            "vocal_language": lang, "seed": seed, "output_format": "wav16", "duration": int(seconds),
-           **MODELS["fast" if fast else "best"]}
+           **MODELS["fast" if fast else "cpu" if ace.DEVICE == "CPU" else "best"]}
     if guidance:                     # CFG on (the docs' 7.0 with shift 3.0): cleaner, about twice as slow
         req["guidance_scale"] = guidance
     if shift:
@@ -47,11 +52,11 @@ def make(title, lyrics, style, bpm, key="A minor", lang="en", seconds=120, seed=
 
     t0 = time.time()
     ace.run([os.path.join(ace.ACESTEP, "build", "ace-lm"), "--models", ace.MODELS, "--request", base + ".json",
-             "--device", "Vulkan0"], base + ".lm.log")
+             "--device", ace_device()], base + ".lm.log")
     t1 = time.time()
     # VAE tiles of 512: 1024 crashed the GPU once while the CPU was busy (the APU shares its memory)
     ace.run([os.path.join(ace.ACESTEP, "build", "ace-synth"), "--models", ace.MODELS, "--request", base + "0.json",
-             "--device", "Vulkan0", "--vae-chunk", "512"], base + ".synth.log")
+             "--device", ace_device(), "--vae-chunk", "512"], base + ".synth.log")
     t2 = time.time()
     wav = os.path.join(out, title.replace("/", "-") + (f" (seed {seed})" if seed != 1 else "") + ".wav")
     print(master.process(base + "00.wav" if os.path.exists(base + "00.wav") else base + "0.wav", wav, int(bpm)))

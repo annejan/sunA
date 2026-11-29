@@ -37,6 +37,7 @@ import weave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ACESTEP = os.environ.get("ACESTEP", os.path.expanduser("~/Projects/acestep.cpp"))
+DEVICE = os.environ.get("ACE_DEVICE", "Vulkan0")   # ACE_DEVICE=CPU: no iGPU (29 Nov: 2 min of turbo in 5 min)
 MODELS = os.path.join(ACESTEP, "models")
 SYNTH = {"turbo": dict(synth_model="acestep-v15-turbo-Q8_0.gguf", inference_steps=8, guidance_scale=1.0, shift=3.0),
          "base": dict(synth_model="acestep-v15-base-Q8_0.gguf", inference_steps=50, guidance_scale=1.0, shift=1.0),
@@ -281,7 +282,7 @@ def main():
             req.update(task_type="lego", track="vocals")
         json.dump(req, open(base + ".json", "w"), indent=1)
         run([os.path.join(ACESTEP, "build", "ace-lm"), "--models", MODELS, "--request", base + ".json",
-             "--device", "Vulkan0"], base + ".lm.log")
+             "--device", DEVICE], base + ".lm.log")
         synth_req = base + "0.json"
         cmd = ["--src-audio", src] if a.mode == "lego" else []
     else:
@@ -290,7 +291,7 @@ def main():
         synth_req = base + ".json"
         cmd = ["--src-audio", src] + (["--ref-audio", src] if a.ref else [])
     run([os.path.join(ACESTEP, "build", "ace-synth"), "--models", MODELS, "--request", synth_req, *cmd,
-         "--device", "Vulkan0", "--vae-chunk", VAE_CHUNK], base + ".synth.log")
+         "--device", DEVICE, "--vae-chunk", VAE_CHUNK], base + ".synth.log")
     raw = synth_req[:-5] + "0.wav"
     print(f"ACE-Step: {time.time() - t0:.0f} s", flush=True)
 
