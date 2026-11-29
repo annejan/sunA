@@ -56,7 +56,7 @@ def cut(wav, start, end, peak=None, shift=0.0, highpass=120):
 
 
 BED = {k: m.sample(cut(BAND, b, b + 2, highpass=25), name=f"ace band {k}", volume=56)
-       for k, b in (("verse", 8), ("chorus", 68))}
+       for k, b in (("verse", 8), ("bridge", 60), ("chorus", 68))}
 hv = mod.hoover()
 HOOVER = m.sample(hv, name="hoover", volume=46, loop=(int(.3 * R) // 2 * 2, (len(hv) - int(.3 * R)) // 2 * 2))
 
@@ -135,7 +135,9 @@ TO_VERSE = section((VOX["verse"], 60), part="riff")   # the rap starts a quarter
 VERSE = [section(kick=False, clap=False, hats=False, band="verse") for _ in range(2)]   # the rap runs on
 CHORUS = [section(VOX["chorus"] if i == 0 else None, kick=False, clap=False, hats=False, band="chorus")
           for i in range(2)]
-BRIDGE = section(VOX["bridge"], kick=False, hats=False, part="hits")
+# the bridge over ACE-Step's own band from the same bars (v7 had only hoover stabs there: "halfway it suddenly goes to
+# the slop slop with only background music, not really nice")
+BRIDGE = section(VOX["bridge"], kick=False, clap=False, hats=False, band="bridge")
 BUILD = section(clap=False, part="hits", kickroll=True)
 OUTRO = section(VOX["hook"], part="riff")
 OUTRO.put(63, 0, None, None, "D00")
