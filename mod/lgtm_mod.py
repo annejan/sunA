@@ -55,7 +55,8 @@ def read(path):
 
 m = mod.Module("lgtm")
 VERSE, PRE, CHORUS = ["Bm", "G", "D", "A"], ["G", "A", "G", "A"], ["D", "A", "Bm", "G"]
-K = rave.Kit(m, ["D", "A", "Bm", "G"])
+K = rave.Kit(m, ["D", "A", "Bm", "G"], kick_drive=6.0, bass_volume=64, bass_decay=.14)   # v4 "not yet a banger":
+# 3-4 dB quieter and 4.5 dB less sub than the C6 module (its kick drive 9)
 
 # the vocals at VOX_NOTE's rate (that note keeps their pitch and tempo; v1's 8 287 Hz dulled the words), one gain
 # for all, a high-pass at 120 Hz

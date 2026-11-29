@@ -60,9 +60,9 @@ def voicing(name, lo=59, hi=74):
 
 
 class Kit:
-    def __init__(self, m, chords, stabs=STABS):
+    def __init__(self, m, chords, stabs=STABS, kick_drive=1.6, bass_volume=56, bass_decay=.09):
         self.m, self.stabs = m, stabs
-        kick = mod.gabber_kick(seconds=.3, drive=1.6)
+        kick = mod.gabber_kick(seconds=.3, drive=kick_drive)
         clap, _ = st_index.load("ST-34/claps")
         self.kick = m.sample(kick, name="rave kick", volume=64)
         self.kickclap = m.sample(mod.mix(kick, clap), name="kick+clap", volume=64)
@@ -70,8 +70,8 @@ class Kit:
         # the bass: a saw 128 samples a period (C-3 plays C3), filtered, short; offbeat stabs
         t = np.arange(int(.2 * R)) / R
         b = np.tile(saw_loop(128, cycles=1), 30)[:len(t)]
-        b = signal.sosfilt(signal.butter(2, 700, fs=R, output="sos"), b) * env(t, .002, .09)
-        self.bass_smp = m.sample(mod.int8(b), name="offbeat bass", volume=56)
+        b = signal.sosfilt(signal.butter(2, 700, fs=R, output="sos"), b) * env(t, .002, bass_decay)
+        self.bass_smp = m.sample(mod.int8(b), name="offbeat bass", volume=bass_volume)
         # the lead: three detuned saws, 16 samples a period (C-3 plays about C6), looped; a pluck from it
         sup = saw_loop(16, (-1, 0, 1))
         sup = signal.sosfilt(signal.butter(1, 6000, fs=R, output="sos"), np.tile(sup, 4))[len(sup):len(sup) * 2]
