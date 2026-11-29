@@ -13,6 +13,7 @@ not in this repository; the modules (`out/`, not in git) carry them.
 | `can_you_tell_mod.py` | Can You Tell? as eurodance MOD (136 BPM, C minor): our own chorus vocals (Lem in the Qwen diva) as 8-bit phrases, a kick+clap sample, stacked M1 piano chords |
 | `rhythm_of_the_badge_mod.py` | The Rhythm Of The Badge as MOD (134 BPM, E minor): our diva, a hoover made here as a sample playing the song's 3-3-2 riff with an octave dive (2xx), piano chords |
 | `sloperator_mod.py` | Sloperator (ACE-Step) as MOD for the Boozedrome limits (4 channels, PT2.3D, at most 500 kB and 3 min): the XL vocals and ACE-Step's own SFT band, split off (stems/, not in git), as samples cut from quiet to quiet; our kick (gabber_kick) and hoover only where ACE-Step's band is silent |
+| `flash_the_c6_mod.py` | Flash The C Six as MOD (174 BPM, F minor, 265 kB, made on the CPU only): the song's Piper shouts, a driven gabber kick, ST-66's jungle loop with stutters, a noise guitar, a siren and a one-cycle chip square for arpeggios (all made here), "Told you." at the end (user: "best lekker") |
 | `break_test.py`, `bass_test.py` | auditions: breaks and basses from the pack |
 
 ```sh
