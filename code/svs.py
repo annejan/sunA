@@ -54,6 +54,28 @@ def cmu(word):
     return "en_" + "-".join(ph) if ph else None
 
 
+def syllables(phonemes):
+    """ARPAbet phonemes split into syllables: each vowel (a digit) with the consonants before it; between two vowels
+    the last consonant opens the next syllable, the rest close the one before; a word's last consonants close it."""
+    vowels = [i for i, p in enumerate(phonemes) if p[-1].isdigit()]
+    if len(vowels) < 2:
+        return [phonemes]
+    cuts = [0] + [max(vowels[k] - 1, vowels[k - 1] + 1) if vowels[k] - vowels[k - 1] > 1 else vowels[k]
+                  for k in range(1, len(vowels))] + [len(phonemes)]
+    return [phonemes[a:b] for a, b in zip(cuts, cuts[1:])]
+
+
+def phoneme_of(w):
+    """A note's phonemes in SoulX's form: a word ("seven") or one syllable of it ("seven~1~2": the second of two)."""
+    if w and "~" in w:
+        word, i, n = w.split("~")
+        syl = syllables(cmu(word)[3:].split("-"))
+        if len(syl) != int(n):
+            raise SystemExit(f"{word!r} has {len(syl)} syllables in CMUdict ({syl}), the score gives it {n}")
+        return "en_" + "-".join(syl[int(i)])
+    return cmu(w) if w else "<SP>"
+
+
 def midi_of(tok):
     pc, i = NAMES[tok[0]], 1
     if tok[i] in "#b":
@@ -82,10 +104,17 @@ def score(lines, bpm, lead=0.0):
                 continue
             w = ws[wi]
             wi += 1
+            if w != "=" and wi < len(ws) and ws[wi] == "=":     # "seven =": the word's syllables on the next notes
+                n_syl = 1 + next((j for j, x in enumerate(ws[wi:]) if x != "="), len(ws) - wi)
+                syl, cur = 0, w
+                w = f"{w}~0~{n_syl}"
+            elif w == "=":
+                syl += 1
+                w = f"{cur}~{syl}~{n_syl}"
             if w == "+":
                 out.append((n * step, midi_of(toks[k]), cur, 3))
             else:
-                cur = w
+                cur = w if "~" not in w else cur
                 out.append((n * step, midi_of(toks[k]), w, 2))
             k += n
     return out
@@ -94,14 +123,14 @@ def score(lines, bpm, lead=0.0):
 def metadata(notes, f0=None, name="seg"):
     """SoulX's metadata (one segment) from score() notes; f0 at 50 frames a second, or zeros (score control)."""
     for _, _, w, _ in notes:
-        if w and not cmu(w):
+        if w and not cmu(w.split("~")[0]):
             raise SystemExit(f"not in CMUdict: {w!r} (spell it as it sounds)")
     total = sum(d for d, _, _, _ in notes)
     f0 = f0 if f0 is not None else np.zeros(int(total * 50))
     return [{"index": name, "language": "English", "time": [0, round(total * 1000)],
              "duration": " ".join(f"{d:.3f}" for d, _, _, _ in notes),
-             "text": " ".join(w or "<SP>" for _, _, w, _ in notes),
-             "phoneme": " ".join(cmu(w) if w else "<SP>" for _, _, w, _ in notes),
+             "text": " ".join(w.split("~")[0] if w else "<SP>" for _, _, w, _ in notes),
+             "phoneme": " ".join(phoneme_of(w) for _, _, w, _ in notes),
              "note_pitch": " ".join(str(m) for _, m, _, _ in notes),
              "note_type": " ".join(str(t) for _, _, _, t in notes),
              "f0": " ".join(f"{v:.1f}" for v in f0)}]
