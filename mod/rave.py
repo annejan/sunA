@@ -88,7 +88,8 @@ class Kit:
         the kick's tail, a snare for rolls, a kick with a crash for the downbeats."""
         self.m, self.stabs, self.style = m, stabs, style
         # channels: in "hardcore" the kick goes right (channel 2) and the bass with its hat left (channel 1), so the
-        # kick and the voice (channel 4, left) sit on different sides (LGTM v6: 5.5 dB lopsided to the left)
+        # kick and the voice (channel 4, left) sit on different sides (v6 before: 5.5 dB to the left; now about 5 dB to
+        # the right, as much as the liked modules)
         self.kick_ch, self.bass_ch = (1, 0) if style == "hardcore" else (0, 1)
         kick = mod.gabber_kick(seconds=.3, drive=kick_drive)
         clap, _ = st_index.load("ST-34/claps")
@@ -104,14 +105,21 @@ class Kit:
             self.kickclap = m.sample(raw8(shape(k + .75 * c) * .97), name="hc kick+clap", volume=64)
             self.kickcrash = m.sample(raw8(shape(k + .55 * crash) * .97), name="hc kick+crash", volume=64)
             self.snare = m.sample(snare_drum(), name="hc snare", volume=64)
-            hat = noise(.11, 6000, 8200, .045, 7)
+            # the bass+hat samples play on A-3 (27.9 kHz; period 127, over Paula's DMA limit of 124): at C-3's
+            # 16.6 kHz the hat was cut at 7.5 kHz, a sliver no one heard (offbeats +1.7 dB over the kick's click
+            # above 5 kHz; Rhythm Of The Badge: +14.7)
+            HR, self.bass_note = mod.PAL / mod.PERIODS[mod.note_index("A-3")], "A-3"
+            th = np.arange(int(.12 * HR)) / HR
+            hat = signal.sosfilt(signal.butter(2, [5000, 12500], btype="band", fs=HR, output="sos"),
+                                 np.random.default_rng(7).standard_normal(len(th)))
+            hat = np.tanh(2.5 * hat / hat.std()) * env(th, .001, .05)       # soft-clipped: loud without a peak
             self.bass_hat = {}
             for ch in dict.fromkeys(chords):
                 f = 440 * 2 ** ((31 + (root(ch) - 7) % 12 - 69) / 12)    # G1 to F#2
-                t = np.arange(int(.2 * R)) / R
+                t = np.arange(int(.2 * HR)) / HR
                 b = 2 * ((f * t) % 1) - 1
-                b = signal.sosfilt(signal.butter(2, 900, fs=R, output="sos"), b) * env(t, .002, bass_decay)
-                b[:len(hat)] += .35 * hat
+                b = signal.sosfilt(signal.butter(2, 900, fs=HR, output="sos"), b) * env(t, .002, bass_decay)
+                b[:len(hat)] += .25 * hat
                 self.bass_hat[ch] = m.sample(mod.int8(b, .97), name=f"hc bass+hat {ch}", volume=bass_volume)
         else:
             self.kick = m.sample(kick, name="rave kick", volume=64)
@@ -165,7 +173,7 @@ class Kit:
         if self.style == "hardcore":
             for bar, c in enumerate(chords):
                 for k in (2, 6, 10, 14):
-                    p.put(bar * 16 + k, self.bass_ch, "C-3", self.bass_hat[c])
+                    p.put(bar * 16 + k, self.bass_ch, self.bass_note, self.bass_hat[c])
             return
         for bar, c in enumerate(chords):
             for k in (2, 6, 10, 14):

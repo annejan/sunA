@@ -149,18 +149,29 @@ CHORUS_A = section(CHORUS, VOX["chorus"], hit=True)
 CHORUS_B = section(CHORUS)
 duck(CHORUS_B, CHORUS, range(64))
 # the drops: the sung title on the first bar, then the tune on the lead (v5: a quiet lead alone, the hook gone)
-DROP_A = section(CHORUS, VOX["chorus"], lead=(TUNE[:4], K.lead, LEAD_BASE, 12), hit=True)
-DROP_B = section(CHORUS, VOX["chorus"], lead=(TUNE[4:], K.lead, LEAD_BASE, 12), keys="chips", roll=True)
+DROP_A = section(CHORUS, lead=(TUNE[:4], K.lead, LEAD_BASE, 12), hit=True)      # the lead on the downbeat
+DROP_B = section(CHORUS, VOX["chorus"], lead=(TUNE[4:], K.lead, LEAD_BASE, 12), keys="chips")   # no roll into
+#                                                                                     the break
 BREAK = section(CHORUS, kick=False, hats=False, keys="chips", lead=(RIFF, K.pluck, LEAD_BASE, 0))
 LOOKS = section(CHORUS, keys="held", roll=True)       # "L G T M, looks good to me", twice: the build to chorus 2
 for r in (0, 32):
     LOOKS.put(r, 3, VOX_NOTE, VOX["chorus"])
     LOOKS.put(r + 30, 3, None, None, "C00")
-HOOV_A = section(CHORUS, VOX["chorus"], lead=(TUNE[:4], K.hoover, HOOVER_BASE, 0), hit=True)
+HOOV_A = section(CHORUS, lead=(TUNE[:4], K.hoover, HOOVER_BASE, 0), hit=True)   # LOOKS sang the title twice
 HOOV_B = section(CHORUS, VOX["chorus"], lead=(TUNE[4:], K.hoover, HOOVER_BASE, 0), keys="chips", roll=True)
+# the last chorus tops the song: the supersaw doubles the sung hook an octave up on channel 3, under the words (C1C:
+# at C2C the words blurred)
+FINAL_A = section(CHORUS, VOX["chorus"], keys=None, hit=True)
+FINAL_B = section(CHORUS, keys=None)
+K.line(FINAL_A, TUNE[:4], K.lead, LEAD_BASE, up=12, step=1, ch=2)
+K.line(FINAL_B, TUNE[4:], K.lead, LEAD_BASE, up=12, step=1, ch=2)
+for fp in (FINAL_A, FINAL_B):
+    for r in range(64):
+        if fp.cells[r][2][1] == K.lead.index:
+            fp.put(r, 2, None, None, "C1C")
 END = m.pattern()                                     # the last hit on D, "L G T M, looks good to me" over the chord
 END.put(0, K.kick_ch, "C-3", K.kickcrash)
-END.put(0, K.bass_ch, "C-3", K.bass_hat["D"])
+END.put(0, K.bass_ch, K.bass_note, K.bass_hat["D"])
 for r in (0, 16):
     END.put(r, 2, "C-3", K.piano_smp["D"])
 END.put(0, 3, VOX_NOTE, VOX["chorus"])
@@ -169,7 +180,7 @@ END.put(31, 2, None, None, "D00")
 
 # no outro after the last hook (v5 ran 20 s past it)
 m.order = [p.index for p in [INTRO, INTRO2, VERSE_A, VERSE_B, PRE_P, CHORUS_A, CHORUS_B, DROP_A, DROP_B, BREAK, LOOKS,
-                              CHORUS_A, CHORUS_B, HOOV_A, HOOV_B, END]]
+                              HOOV_A, HOOV_B, FINAL_A, FINAL_B, END]]
 
 if __name__ == "__main__":
     m.write("out/lgtm_mod.mod")
