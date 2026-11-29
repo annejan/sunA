@@ -5,13 +5,13 @@ ProTracker module, 144 BPM, B minor and D, 4 channels, within the Boozedrome MOD
 qtpass_party_mod.py   writes out/qtpass_party_mod.mod and .mp3
 
 The film song's own notes: its vi IV I V (Bm G D A), the piano riff, the anthem, the third phrase that climbs to the
-seventh, the pause menu's chords and the rave piano's stab rhythm; its vocoder robot says "Q T Pass" and "two point
-oh" (made here the same way: a saw through the formants of its vowels). The last drop goes a tone higher, as the
+seventh, the pause menu's chords and the rave piano's stab rhythm. No vocals (v1 had the film's vocoder robot; the user:
+"without the singing, with more music, it is better"). The last drop goes a tone higher, as the
 film's third drop does. All sounds are made here except the M1 piano (ST-44) and the open hat (ST-61):
   channel 1: a round rave kick (mod.gabber_kick, driven softly) with a clap on 2 and 4, an open hat on the offbeats
   channel 2: the offbeat bass, a filtered saw
   channel 3: M1 piano chords on the stab rhythm, or the chip square's arpeggios (the "crickets" of Flash The C Six)
-  channel 4: the lead: a pluck for the riff, a looped detuned saw for the anthem, a hoover, the robot
+  channel 4: the lead: a pluck for the riff, a looped detuned saw for the anthem, a hoover
 """
 import os
 
@@ -102,45 +102,6 @@ ROOT = {c: PC[c[0]] + (1 if c[1:2] == "#" else 0) for c in CHORDS}
 ARP = {c: ("037" if c[1:].lstrip("#").startswith("m") else "047") for c in CHORDS}
 
 
-# ---- the robot (audio.py's robot(), at this rate): a saw on each syllable's note through its vowels' formants
-VOWELS = {"a": (730, 1090, 2440), "i": (270, 2290, 3010), "u": (300, 870, 2240), "o": (570, 840, 2410),
-          "n": (250, 1700, 2600)}
-rng = np.random.default_rng(144)
-
-
-def bp(x, lo, hi):
-    return signal.sosfilt(signal.butter(2, [lo, min(hi, R * .45)], btype="band", fs=R, output="sos"), x)
-
-
-def robot(syllables, gap=.04):
-    out = []
-    for cons, vowels, mi, d in syllables:
-        n = np.arange(int(d * R)) / R
-        f = 440 * 2 ** ((mi - 69) / 12)
-        src = 2 * ((f * n) % 1) - 1 + .3 * (2 * ((2 * f * n) % 1) - 1)
-        u = n / d
-        y = np.zeros_like(n)
-        parts = [VOWELS[v] for v in vowels]
-        for j, (f1, f2, f3) in enumerate(parts):
-            w = np.clip(1 - abs(u * (len(parts) - 1) - j), 0, 1) if len(parts) > 1 else 1
-            y += w * (bp(src, f1 * .85, f1 * 1.15) + .6 * bp(src, f2 * .9, f2 * 1.1)
-                      + .3 * bp(src, f3 * .92, f3 * 1.08))
-        y *= np.minimum(n / .015, 1) * np.clip((d * .9 - n) / .03, 0, 1)
-        burst = {"k": (1500, 4500, .03), "t": (3000, 7500, .02), "p": (200, 1500, .02), "": None}[cons[:1]]
-        if burst:
-            bn = np.arange(int(burst[2] * R)) / R
-            out.append(bp(rng.standard_normal(len(bn)), burst[0], burst[1]) * np.exp(-bn / burst[2] * 3) * .4)
-        out.append(y)
-        if cons.endswith("s"):
-            hn = np.arange(int(.14 * R)) / R
-            out.append(bp(rng.standard_normal(len(hn)), 4000, 8000) * np.exp(-hn * 14) * .3)
-        out.append(np.zeros(int(gap * R)))
-    return mod.int8(np.concatenate(out), .95)
-
-
-QTPASS = m.sample(robot([("k", "iu", 76, .32), ("t", "i", 74, .3), ("ps", "a", 71, .5)]), name="q t pass")
-TWOPOINTOH = m.sample(robot([("t", "u", 74, .3), ("p", "oin", 76, .3), ("", "ou", 78, .55)]), name="two point oh")
-
 # ---- the film song's notes
 P = ["Bm", "G", "D", "A"]
 UP = {"Bm": "C#m", "G": "A", "D": "E", "A": "B"}            # a tone higher
@@ -223,20 +184,16 @@ INTRO2 = pattern(keys="held")
 line(INTRO2, RIFF, PLUCK, LEAD_BASE, step=1)
 GROOVE = pattern()
 line(GROOVE, RIFF, PLUCK, LEAD_BASE, step=1)
-ROBOT = pattern(keys="chips")
-for r, s in ((0, QTPASS), (16, None), (32, QTPASS), (48, TWOPOINTOH)):
-    if s:
-        ROBOT.put(r, 3, "C-3", s)
+TEASE = pattern(keys="chips")                         # the anthem teased, plucked, over the crickets
+line(TEASE, ANTHEM[:4], PLUCK, LEAD_BASE)
 DROP_A = pattern()
 line(DROP_A, ANTHEM[:4], LEAD, LEAD_BASE)
 DROP_B = pattern()
 line(DROP_B, ANTHEM[4:], LEAD, LEAD_BASE)
-DROP_B.put(60, 3, "C-3", QTPASS)
 BREAK = pattern(kick=False, hats=False, keys="chips")
 line(BREAK, RIFF, PLUCK, LEAD_BASE, step=1)
 BUILD = pattern(kick=False, keys="held", roll=True)
-BUILD.put(0, 3, "C-3", TWOPOINTOH)
-BUILD.put(32, 3, "C-3", QTPASS)
+line(BUILD, RIFF, PLUCK, LEAD_BASE, step=1)
 for r in range(48, 64):
     BUILD.put(r, 1, None, None, "C00")
 HOOV_A = pattern()
@@ -251,9 +208,7 @@ for bar, (c, mel) in enumerate(MENU):
         MENUP.put(bar * 16 + k, 0, "C-3", KICK if k in (0, 8) else HAT)
 line(MENUP, [mel for _, mel in MENU], PLUCK, LEAD_BASE, step=1)
 RISE = pattern(kick=False, roll=True, keys="chips")
-RISE.put(0, 3, "C-3", QTPASS)
-RISE.put(16, 3, "C-3", QTPASS)
-RISE.put(32, 3, "D-3", TWOPOINTOH)
+line(RISE, ANTHEM[4:], PLUCK, LEAD_BASE)
 for r in range(32, 64, 2):
     RISE.put(r, 2, None, None, "E92")                  # the crickets tremble faster into the drop
 LAST_A = pattern(chords=Pu, up=2)
@@ -269,10 +224,9 @@ END.put(0, 2, "C-3", PIANO["E"])
 END.put(0, 3, note(midi("E6"), LEAD_BASE), LEAD)
 for r in range(4, 32, 2):
     END.put(r, 3, None, None, "A02")
-END.put(8, 3, "D-3", TWOPOINTOH)                      # "two point oh" on the ringing chord (at row 32: a silence)
 END.put(31, 0, None, None, "D00")
 
-m.order = [p.index for p in [INTRO, INTRO2, GROOVE, ROBOT, DROP_A, DROP_B, DROP_A, DROP_B, BREAK, BUILD, HOOV_A,
+m.order = [p.index for p in [INTRO, INTRO2, GROOVE, TEASE, DROP_A, DROP_B, DROP_A, DROP_B, BREAK, BUILD, HOOV_A,
                               HOOV_B, MENUP, RISE, LAST_A, LAST_B, LAST_A, LAST_C, END]]
 
 if __name__ == "__main__":
