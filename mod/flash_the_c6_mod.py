@@ -12,6 +12,8 @@ our own grid, so the bars are exact (bar 1.379 s). The band:
   channel 2: ST-66/19-JUNGLELOOP from the pack, one bar at 174 BPM (C-3, finetune +4), with stutters (9xx, E9x)
   channel 3: noise guitar (a saw power chord into tanh, made here), a siren, a one-cycle chip square (arpeggios)
   channel 4: the vocals
+ProTracker 2 effects for the glitches: E93 stutters, a 7xy tremolo gate, a 0xy robot voice, 4xy panic wobble, Axy
+fades, EEx freezes, a 2xx tape stop, and a boot loop of shrinking retriggers before "Told you.".
 """
 import os
 
@@ -68,14 +70,23 @@ SIREN = m.sample(s, name="siren", volume=30, loop=(0, len(s) // 2 * 2))
 CHIP = m.sample(chip(), name="chip square", volume=34, loop=(0, 64 * 16))
 CHIP.finetune = 2
 
-# the vocals: (first bar on the song's grid, bars)
-PARTS = {"shout": (32, 2), "all": (40, 2), "authority": (48, 2), "terrace": (52, 2), "readout": (56, 2),
-         "crash": (65, 3), "grievance": (72, 2), "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
-_all = {k: mod.phrases(STEM, BPM, bars_each=n, count=1, start_bar=b, tail_bars=0, rate=C2_RATE, gain_ref=1.0)[0]
-        for k, (b, n) in PARTS.items()}
-_peak = max(np.abs(x.astype(float)).max() for x in _all.values()) / 127
-VOX = {k: m.sample(np.clip(np.round(x.astype(float) / _peak), -128, 127).astype(np.int8), name=f"c6 {k}")
-       for k, x in _all.items()}
+# the vocals: (first bar on the song's grid, bars), from the stem's level map and the NPU Whisper
+PARTS = {"shout": (32, 2), "all": (40, 2), "warning": (48, 2), "terrace": (50, 2), "do_not": (52, 2),
+         "readout": (56, 2), "hold_boot": (58, 2), "reset": (62, 2), "crash": (65, 3), "grievance": (72, 2),
+         "name": (76, 2), "call": (80, 2), "do_not_2": (88, 2), "fine": (92, 2), "room": (116, 2),
+         "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
+QUIET = {"count": (95, 1)}   # the count-in, -36 dB in the stem: brought up on its own, played softer
+_cut = {k: mod.phrases(STEM, BPM, bars_each=n, count=1, start_bar=b, tail_bars=0, rate=C2_RATE, gain_ref=1.0)[0]
+        for k, (b, n) in {**PARTS, **QUIET}.items()}
+
+
+def _norm(keys):
+    peak = max(np.abs(_cut[k].astype(float)).max() for k in keys) / 127
+    return {k: np.clip(np.round(_cut[k].astype(float) / peak), -128, 127).astype(np.int8) for k in keys}
+
+
+VOX = {k: m.sample(x, name=f"c6 {k}") for k, x in _norm(PARTS).items()}
+VOX["count"] = m.sample(_norm(QUIET)["count"], name="c6 count", volume=40)
 
 RIFF = ["F-2", "F-2", "G#2", "F-2", "A#2", "F-2", "C-3", "A#2"]      # eighths, one bar; F minor
 
@@ -115,7 +126,8 @@ def chips(p, fast=False):
         p.put(r, 2, root, CHIP, "0" + arp[1:])
 
 
-def section(vox=None, kick=True, half=False, brk=True, part=None, roll=False, stutter=False, fast=False):
+def section(*vox, kick=True, half=False, brk=True, part=None, roll=False, stutter=False, fast=False):
+    """A 4-bar pattern; vox: samples (played at row 0, and again at row 32 when 2 bars long) or (sample, row)."""
     p = m.pattern()
     drums(p, kick, half, roll)
     if brk:
@@ -128,39 +140,85 @@ def section(vox=None, kick=True, half=False, brk=True, part=None, roll=False, st
         chips(p, fast)
     else:
         p.put(1, 2, None, None, "C00")
-    if vox:
-        smp, row = vox if isinstance(vox, tuple) else (vox, 0)
-        p.put(row, 3, "C-2", smp)                      # 8 287 Hz phrases: C-2 keeps pitch and tempo
+    for v in vox:
+        for smp, row in ([v] if isinstance(v, tuple) else [(v, 0), (v, 32)]):
+            p.put(row, 3, "C-2", smp)                  # 8 287 Hz phrases: C-2 keeps pitch and tempo
     return p
 
 
-INTRO = section(brk=True)
+INTRO = section()
 INTRO.put(0, 3, None, None, "F06")
 INTRO.put(1, 3, None, None, "FAE")                    # 174 BPM
-BAND = section(part="riff")
-BAND.put(32, 3, "C-2", VOX["shout"])                  # the first shout as a teaser
+INTRO2 = section(part="siren")
+BAND = section((VOX["shout"], 32), part="riff")       # the first shout as a teaser
+BAND2 = section((VOX["count"], 48), part="chip")      # "one one five two": the count-in
 RIOT_A = section(VOX["shout"], part="riff")
 RIOT_A2 = section(VOX["all"], part="riff", roll=True)
-AUTH = section(VOX["authority"], half=True, part="siren")
-TERRACE = section(VOX["terrace"], brk=False)
-FLASH = section(VOX["readout"], kick=False, part="chip", fast=True)
+AUTH = section((VOX["warning"], 0), (VOX["terrace"], 32), half=True, part="siren")
+AUTH2 = section((VOX["do_not"], 0), (VOX["terrace"], 32), half=True, part="siren")
+FLASH = section((VOX["readout"], 0), (VOX["hold_boot"], 32), kick=False, part="chip")
+FLASH2 = section((VOX["reset"], 32), kick=False, part="chip", fast=True)
 # the crash: "Guru Meditation error, Core Zero panicked" (bars 65-66.6) and the panics (67-68), from the bar after the
 # section starts, as in the song (v1 cut bars 64-66: a silent bar, then the sentence cut in two)
 CRASH = section((VOX["crash"], 16), kick=False, part="siren", stutter=True)
 RIOT_B = section(VOX["grievance"], part="riff")
-FINAL = section(VOX["all"], part="chip", roll=True)
-# the end (v1's was "crooked": it cut bar 126, the collapsing boot loop, not "Told you."): one last hit on the one,
-# the guitar's chord cut after three quarters, then "Told you." alone, and two bars after the hit the song ends
-END = m.pattern()
+NAME = section(VOX["name"], part="riff")
+CALL = section(VOX["call"], half=True)
+CAVE = section((VOX["do_not_2"], 0), (VOX["terrace"], 32), half=True, part="siren")
+CAVE2 = section((VOX["fine"], 0), (VOX["count"], 48), half=True)      # "Fine. Flash the C six." The count-in.
+RIOT_C = section(VOX["shout"], part="chip")
+RIOT_C3 = section(VOX["all"], part="chip", fast=True, roll=True)
+ROOM = section(VOX["room"], kick=False, brk=False)    # the room alone
+FINAL = section(VOX["all"], part="riff")
+FINAL2 = section(VOX["all"], part="chip", fast=True, roll=True)
+
+# ProTracker 2 effects (they cost no sample space; the module is near the 500 kB limit)
+for r in range(56, 64):
+    RIOT_A2.put(r, 3, None, None, "E93")              # the shout stutters before the authority
+for r in range(0, 64, 2):
+    RIOT_B.put(r, 2, None, None, "7C6")               # the guitar gated by a fast tremolo under the grievances
+    NAME.put(r, 2, None, None, "7C6")
+for r in range(32, 64):
+    FLASH2.put(r, 3, None, None, "007")               # "Hard resetting via RTS pin": the computer's voice robotic
+for r in range(48, 64):
+    CRASH.put(r, 3, None, None, "4AF")                # the panics wobble
+for r in range(16, 64):
+    CRASH.put(r, 2, None, None, "A02")                # the siren fades out of the crash
+CALL.put(62, 1, None, None, "EE6")                    # a held breath before the authority caves
+for r in range(48, 64):
+    RIOT_C3.put(r, 1, None, None, "204")              # the break tape-stops under the roll
+ROOM.put(63, 1, None, None, "EE8")                    # the room alone, then a freeze before the final riot
+
+# the boot loop (the song's bars 124-127, made in its glitch pass): the riot's last shout retriggers on ever shorter
+# loops, the break and the kick with it; a cut; "Told you." dry; a gabber roll throws it into the outro, so the
+# authority's last word leads into the end instead of standing after it
+BOOT = m.pattern()
+for r in (0, 8, 16, 20, 24, 26, 28, 30, 32, 33, 34, 35, 36, 37, 38, 39):
+    BOOT.put(r, 3, "C-2", VOX["all"])
+    BOOT.put(r, 1, "C-3", BREAK)
+    BOOT.put(r, 0, "C-3", KICK, f"C{max(8, 64 - (r * 3) // 2):02X}")
+BOOT.put(0, 2, "F-3", CHIP, "037")
+for r in range(4, 40, 4):                              # the chip slides down as the loop shrinks
+    BOOT.put(r, 2, None, None, "202")
+BOOT.put(40, 0, None, None, "C00")
+BOOT.put(40, 1, None, None, "C00")
+BOOT.put(40, 2, None, None, "C00")
+BOOT.put(40, 3, "C-2", VOX["told"])                   # "Told you." on row 48 (beat 3 of its bar)
+for r in (56, 58, 60, 61, 62, 63):
+    BOOT.put(r, 0, "C-3", KICK, f"C{24 + 5 * (r - 56):02X}")
+
+OUTRO = section(part="riff")                          # the band slams back, then thins to the drums for the DJ
+OUTRO2 = section()
+END = m.pattern()                                     # one last hit with the chord, cut after three quarters
 END.put(0, 0, "C-3", KICK)
 END.put(0, 1, None, None, "C00")
 END.put(0, 2, "F-2", GTR)
 END.put(12, 2, None, None, "C00")
-END.put(16, 3, "C-2", VOX["told"])
-END.put(31, 0, None, None, "D00")
+END.put(15, 0, None, None, "D00")
 
-m.order = [p.index for p in [INTRO, INTRO, BAND, RIOT_A, RIOT_A2, AUTH, TERRACE, FLASH, CRASH, RIOT_B, RIOT_A,
-                              RIOT_A2, FINAL, END]]
+m.order = [p.index for p in [INTRO, INTRO2, BAND, BAND2, RIOT_A, RIOT_A2, AUTH, AUTH2, FLASH, FLASH2, CRASH, RIOT_B,
+                              NAME, CALL, CAVE, CAVE2, RIOT_C, RIOT_C3, ROOM, FINAL, FINAL2, BOOT,
+                              OUTRO, OUTRO2, END]]
 
 if __name__ == "__main__":
     m.write("out/flash_the_c6_mod.mod")
