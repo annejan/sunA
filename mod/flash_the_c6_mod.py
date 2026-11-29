@@ -70,7 +70,7 @@ CHIP.finetune = 2
 
 # the vocals: (first bar on the song's grid, bars)
 PARTS = {"shout": (32, 2), "all": (40, 2), "authority": (48, 2), "terrace": (52, 2), "readout": (56, 2),
-         "crash": (64, 2), "grievance": (72, 2), "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
+         "crash": (65, 3), "grievance": (72, 2), "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
 _all = {k: mod.phrases(STEM, BPM, bars_each=n, count=1, start_bar=b, tail_bars=0, rate=C2_RATE, gain_ref=1.0)[0]
         for k, (b, n) in PARTS.items()}
 _peak = max(np.abs(x.astype(float)).max() for x in _all.values()) / 127
@@ -129,7 +129,8 @@ def section(vox=None, kick=True, half=False, brk=True, part=None, roll=False, st
     else:
         p.put(1, 2, None, None, "C00")
     if vox:
-        p.put(0, 3, "C-2", vox)                        # 8 287 Hz phrases: C-2 keeps pitch and tempo
+        smp, row = vox if isinstance(vox, tuple) else (vox, 0)
+        p.put(row, 3, "C-2", smp)                      # 8 287 Hz phrases: C-2 keeps pitch and tempo
     return p
 
 
@@ -143,7 +144,9 @@ RIOT_A2 = section(VOX["all"], part="riff", roll=True)
 AUTH = section(VOX["authority"], half=True, part="siren")
 TERRACE = section(VOX["terrace"], brk=False)
 FLASH = section(VOX["readout"], kick=False, part="chip", fast=True)
-CRASH = section(VOX["crash"], kick=False, part="siren", stutter=True)
+# the crash: "Guru Meditation error, Core Zero panicked" (bars 65-66.6) and the panics (67-68), from the bar after the
+# section starts, as in the song (v1 cut bars 64-66: a silent bar, then the sentence cut in two)
+CRASH = section((VOX["crash"], 16), kick=False, part="siren", stutter=True)
 RIOT_B = section(VOX["grievance"], part="riff")
 FINAL = section(VOX["all"], part="chip", roll=True)
 # the end (v1's was "crooked": it cut bar 126, the collapsing boot loop, not "Told you."): one last hit on the one,
