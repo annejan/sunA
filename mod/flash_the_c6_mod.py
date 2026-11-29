@@ -13,7 +13,7 @@ our own grid, so the bars are exact (bar 1.379 s). The band:
   channel 3: noise guitar (a saw power chord into tanh, made here), a siren, a one-cycle chip square (arpeggios)
   channel 4: the vocals
 ProTracker 2 effects for the glitches: E93 stutters, a 7xy tremolo gate, a 0xy robot voice, 4xy panic wobble, Axy
-fades, EEx freezes, a 2xx tape stop, and a boot loop of shrinking retriggers before "Told you.".
+fades, a 2xx tape stop (no EEx freezes: v4's two read as silences), and a boot loop of shrinking retriggers before "Told you.".
 """
 import os
 
@@ -74,7 +74,7 @@ CHIP.finetune = 2
 PARTS = {"shout": (32, 2), "all": (40, 2), "warning": (48, 2), "terrace": (50, 2), "do_not": (52, 2),
          "readout": (56, 2), "hold_boot": (58, 2), "reset": (62, 2), "crash": (65, 3), "grievance": (72, 2),
          "name": (76, 2), "call": (80, 2), "do_not_2": (88, 2), "fine": (92, 2), "room": (116, 2),
-         "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
+         "666": (39, 1), "told": (127, 1)}   # "Told you." at bar 127.26 (the NPU Whisper)
 QUIET = {"count": (95, 1)}   # the count-in, -36 dB in the stem: brought up on its own, played softer
 _cut = {k: mod.phrases(STEM, BPM, bars_each=n, count=1, start_bar=b, tail_bars=0, rate=C2_RATE, gain_ref=1.0)[0]
         for k, (b, n) in {**PARTS, **QUIET}.items()}
@@ -168,7 +168,7 @@ CAVE = section((VOX["do_not_2"], 0), (VOX["terrace"], 32), half=True, part="sire
 CAVE2 = section((VOX["fine"], 0), (VOX["count"], 48), half=True)      # "Fine. Flash the C six." The count-in.
 RIOT_C = section(VOX["shout"], part="chip")
 RIOT_C3 = section(VOX["all"], part="chip", fast=True, roll=True)
-ROOM = section(VOX["room"], kick=False, brk=False)    # the room alone
+ROOM = section(VOX["room"], kick=False, part="chip")  # the room without the kick (v4 without the break too: a silence)
 FINAL = section(VOX["all"], part="riff")
 FINAL2 = section(VOX["all"], part="chip", fast=True, roll=True)
 
@@ -184,10 +184,12 @@ for r in range(48, 64):
     CRASH.put(r, 3, None, None, "4AF")                # the panics wobble
 for r in range(16, 64):
     CRASH.put(r, 2, None, None, "A02")                # the siren fades out of the crash
-CALL.put(62, 1, None, None, "EE6")                    # a held breath before the authority caves
 for r in range(48, 64):
     RIOT_C3.put(r, 1, None, None, "204")              # the break tape-stops under the roll
-ROOM.put(63, 1, None, None, "EE8")                    # the room alone, then a freeze before the final riot
+# the 666 (the song's hook, bars 39, 47, 79, 103, 111: Six! Six! Six!, crushed to 16, 8 and 5 bits) in the last bar
+# of every riot (v4 had none: "there is no more 666"); in RIOT_A2 the stutter then hammers the last Six
+for p_ in (RIOT_A, RIOT_A2, NAME, RIOT_C, RIOT_C3, FINAL):
+    p_.put(48, 3, "C-2", VOX["666"])
 
 # the boot loop (the song's bars 124-127, made in its glitch pass): the riot's last shout retriggers on ever shorter
 # loops, the break and the kick with it; a cut; "Told you." dry; a gabber roll throws it into the outro, so the
@@ -201,7 +203,8 @@ BOOT.put(0, 2, "F-3", CHIP, "037")
 for r in range(4, 40, 4):                              # the chip slides down as the loop shrinks
     BOOT.put(r, 2, None, None, "202")
 BOOT.put(40, 0, None, None, "C00")
-BOOT.put(40, 1, None, None, "C00")
+for r in range(40, 48):
+    BOOT.put(r, 1, None, None, "20C")                  # the break tape-stops into "Told you." (v4: a silence there)
 BOOT.put(40, 2, None, None, "C00")
 BOOT.put(40, 3, "C-2", VOX["told"])                   # "Told you." on row 48 (beat 3 of its bar)
 for r in (56, 58, 60, 61, 62, 63):
