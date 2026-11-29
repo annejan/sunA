@@ -173,6 +173,60 @@ def sing(ref, lines, bpm, lead=0.0, seed=2026):
         return _read(out)
 
 
+def render_notes(ref, notes, sr_out, seed=2026, max_chunk=16.0, min_gap=.5, level=.12):
+    """A whole part on the song's timeline: notes as ds.Part keeps them, [(t, midi, seconds, word or "+")], sung in
+    pieces (cut at gaps of at least min_gap s, at most about max_chunk s: long inputs are risky on this GPU), each
+    placed at its time; the sung stretches brought to `level` RMS (like ds.Part.render). Mono at sr_out."""
+    from scipy import signal
+    ns = sorted(notes)
+    chunks, cur = [], []
+    for n in ns:
+        if cur:
+            end = cur[-1][0] + cur[-1][2]
+            if n[0] - end >= min_gap and end - cur[0][0] >= max_chunk:
+                chunks.append(cur)
+                cur = []
+        cur.append(n)
+    if cur:
+        chunks.append(cur)
+    total = max(t + d for t, _, d, _ in ns) + 1.0
+    y = np.zeros(int(total * sr_out))
+    for ch in chunks:
+        t0, cursor, sc, word = ch[0][0], ch[0][0], [], None
+        for t, m, d, w in ch:
+            if t - cursor > .005:
+                sc.append((t - cursor, 0, None, 1))
+            d = d - max(0.0, cursor - t)
+            if w == "+":
+                sc.append((d, m, word, 3))
+            else:
+                word = w
+                sc.append((d, m, w, 2))
+            cursor = t + d
+        sc.append((.15, 0, None, 1))
+        base = os.path.join(REFS, ref)
+        with tempfile.TemporaryDirectory() as tmp:
+            tgt, out = os.path.join(tmp, "t.json"), os.path.join(tmp, "o.wav")
+            json.dump(metadata(sc, None, "chunk"), open(tgt, "w"))
+            r = subprocess.run(["flock", LOCK, CLI, "--task", "gen", "--family", "soulx_singer", "--model", MODEL,
+                                "--backend", "vulkan", "--threads", "8", "--voice-ref", base + ".wav",
+                                "--request-option", f"reference_metadata_file={base}.json",
+                                "--request-option", f"target_metadata_file={tgt}",
+                                "--request-option", "control=score", "--request-option", f"seed={seed}",
+                                "--out", out], capture_output=True, text=True)
+            if r.returncode:
+                raise RuntimeError(f"SoulX SVS failed at {t0:.1f} s: {r.stderr[-300:]}")
+            z, sr = _read(out)
+        z = signal.resample_poly(z, sr_out, sr)
+        i = int(t0 * sr_out)
+        y[i:i + len(z)] += z[:len(y) - i]
+        print(f"svs {ref} seed {seed}: {t0:6.1f}-{cursor:6.1f} s", flush=True)
+    env = np.sqrt(np.convolve(y ** 2, np.ones(2048) / 2048, "same"))
+    sung = env > .1 * env.max()
+    rms = np.sqrt(np.mean(y[sung] ** 2)) if sung.any() else 1.0
+    return y * (level / (rms + 1e-9))
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser()

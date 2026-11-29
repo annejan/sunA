@@ -323,9 +323,22 @@ class Band:
         sing = lambda part, seed, timbre: part.render(bank=bank, voice=self.ds_voice, pitch=pitch,  # noqa: E731
                                                       seed=seed, timbre=timbre, tension=tension, vib=vib,
                                                       breaths=breaths, dynamics=dyn, consonants=cons)
+        # DS_SVS=<reference> (svs.py, renders/svs/refs): SoulX-Singer SVS sings our notes directly in the voice of
+        # an ACE-Step a cappella take, no Lem, no conversion (the user, 29 November: "this sounds good"). The lead
+        # in that voice; a double in another reference; the harmony in the lead's voice, other seeds
+        svs_ref = knob("svs", "")
+        if svs_ref:
+            import svs
+            refs = [r[:-5] for r in sorted(os.listdir(svs.REFS)) if r.endswith(".json")]
+            others = [r for r in refs if r != svs_ref] or [svs_ref]
+            pick = {self.timbre: svs_ref}
+
+            def sing(part, seed, timbre):                       # noqa: F811
+                ref = pick.setdefault(timbre, others[(len(pick) - 1) % len(others)])
+                return svs.render_notes(ref, part.notes, e.SR, seed=2025 + seed)
         # DS_COMP=1: the producer's comp: Lem sings the part DS_COMP_TAKES times, each line from the take Whisper
         # hears best (ds.Part.comped); the doubles then come from takes 5 and 6
-        comp = knob("comp", "0") == "1"
+        comp = knob("comp", "0") == "1" and not svs_ref
         if comp:
             k = int(knob("comp_takes", "4"))
             y = self.ds_part.render(bank=bank, voice=self.ds_voice, pitch=pitch, timbre=self.timbre, tension=tension,
@@ -351,6 +364,8 @@ class Band:
         names = [v for v in self.stack.split(",") if v]
         voices = [v for v in names if v not in ("octave", "vocoder")]
         dbl = env(self.ds_double, len(y), base=0.0)
+        if svs_ref:                     # SVS takes differ in timing and delivery: doubles of them sound chaotic
+            voices = []                 # (the user, 29 November); octave and vocoder come from the lead itself
         if len(voices) >= 2:            # the doubles: other takes in other voices, a few ms late, wide
             s2, s3 = (5, 6) if comp else (2, 3)
             for seed, timbre, pan, delay in ((s2, voices[0], .12, .012), (s3, voices[1], .88, .019)):
@@ -365,7 +380,8 @@ class Band:
             if "vocoder" in names:
                 chords = [(self.chord(b), self.key_of(b)) for b in range(int(len(y) / e.SR / S.bar) + 1)]
                 S.put("vox", 0.0, vfx.vocoder(y, chords, S.bpm) * soft, .5, .35, wet=.25, echo=.1)
-        if self.ds_choir and self.ds_harm.notes:     # the harmony: a third above, a fourth singer
+        if self.ds_choir and self.ds_harm.notes and not svs_ref:   # the harmony: a third above, a fourth singer
+            # (not with SVS: the user picked the lead alone, with octave and vocoder, over the harmony take)
             h = sing(self.ds_harm, 4, self.harmony)[:len(y)]
             h = np.pad(h, (0, len(y) - len(h))) * env(self.ds_choir, len(y), base=0.0) * gain
             S.put("vox", .008, h, .35, 1.0, wet=.25, echo=.05)
