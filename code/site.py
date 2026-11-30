@@ -39,6 +39,9 @@ MODS = [("rhythm_of_the_badge_mod", "The Rhythm Of The Badge (MOD mix)",
         ("qtpass_party_mod", "QtPass 2.0, the party (MOD mix)",
          "90s rave, 144 BPM, B minor: the QtPass 2.0 film's song without its vocals, M1 piano stabs, a pluck riff, "
          "the anthem on a detuned saw, a hoover"),
+        ("works_on_my_machine_mod", "Works On My Machine (MOD mix)",
+         "Big beat, 132 BPM, E minor: a gospel preacher (Qwen3-TTS VoiceDesign) shouts the oldest excuse in software "
+         "over a Stable Audio 3 break chopped with sample offsets, an acid bass made in code"),
         ("floppy_hardcore", "Floppy Hardcore", "Early rave, 1991 style, 134 BPM, A minor: a break, a bass, M1 piano "
          "arpeggios, orchestra hits"),
         ("minor_disk", "Minor Disk", "An Amiga demo tune, 125 BPM, A minor: drums on one channel, arpeggio chords, a "

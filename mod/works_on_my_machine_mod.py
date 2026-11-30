@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Works On My Machine (MOD mix): big beat as a ProTracker module, 132 BPM, E minor, 4 channels, within the
-Boozedrome MOD limits. Two new models in it, both run here (30 November):
+Boozedrome MOD limits.
 
   Stable Audio 3 Small (Stability AI Community License; on the CPU, about realtime): the breaks and the one-shots
       (crash, air horn, crowd, riser, scratch, horn stab), stems/womm_sa3/, made by the prompts in SA3_PROMPTS
-  YingMusic-Singer-Plus (CC BY 4.0; on the CPU, about 6x realtime): the vocals. Our notes and words sung first by
-      SoulX SVS (code/svs.py, house-diva), then sung again by YingMusic from that take's melody and voice: a more
-      natural singer (Whisper heard "It works on my machine" word for word, SoulX alone: "What's on my machine").
-      The answer line "then ship it on friday" is YingMusic's lyric edit: the hook's melody, new words.
+  The vocals (v2): shouted, as a big beat record samples them: a gospel preacher designed in words for Qwen3-TTS
+      VoiceDesign (code/voice.py, qwen:, seed 42), and Maya1's angry man for "Ship it!" (CAST maya_angry). Picked
+      by ear from a seven-voice audition over the drop ("de dominee is eigenlijk wel de grappigste", "de ship it van
+      5 pakt het best"). v1 had a sung diva (SoulX SVS sung again by YingMusic-Singer-Plus): "klinkt nog erg matig".
 
 works_on_my_machine_mod.py   writes out/works_on_my_machine_mod.mod and .mp3
-                              (first the stems: stems/womm_*.wav and stems/womm_sa3/, not in git; see VOCALS)
+                              (first the stems: stems/womm_preach_*.wav and stems/womm_sa3/, not in git; see VOCALS)
 
 The song: the oldest excuse in software, as a big beat slogan. Friday at five the build goes red; it passed on my
 laptop; can't reproduce, close the ticket, won't fix; ship it.
@@ -35,22 +35,18 @@ SA3 = os.path.join(STEMS, "womm_sa3")
 BPM = 132
 SIX = 60 / BPM / 4                       # a sixteenth, in seconds (a row at speed 6)
 
-# how the vocals were sung: svs.sing("house-diva", lines, bpm=132) on the GPU, then YingMusic-Singer-Plus with the
-# same words, the SVS take as melody and voice (nfe 32, cfg 3, seed 7); a token is a sixteenth, "=" the word's next
-# syllable, "+" holds the word. The answer: YingMusic's lyric edit of the hook ("then ship it on friday").
-VOCALS = {
-    "hook": [("B4 - E5 - - - D5 - B4 - G4 - A4 - - - - - - - - - - - . . . . . . . .", "it works on my machine ="),
-             ("B4 - E5 - - - D5 - B4 - A4 - G4 - - - E4 - - - - - - - . . . . . . . .", "it works on my machine = +")],
-    "verse": [("E4 - - - E4 - G4 - A4 - G4 - E4 - G4 - A4 - B4 - - - - - - - . . . . . .",
-               "friday = at five and the build went red"),
-              ("E4 - G4 - G4 - A4 - B4 - A4 - G4 - E4 - D4 - E4 - - - - - . . . . . . . .",
-               "it passed on my laptop = that's all I said")],
-    "chant": [("B4 - B4 - A4 - G4 - - - - - . . . .", "can't reproduce = ="),
-              ("B4 - B4 - A4 - G4 - - - - - . . . .", "can't reproduce = ="),
-              ("G4 - G4 - A4 - B4 - - - . . . . . .", "close the ticket ="),
-              ("B4 - - - E4 - - - - - . . . . . .", "won't fix")],
-    "ship": [("B4 - - - E5 - - - B4 - - - E5 - - - - - - - . . . . . . . . . . . .", "ship it ship it")],
-}
+# the vocals: voice.tts(text, voice) for each line, written as stems/womm_preach_<key>.wav (22.05 kHz)
+PREACHER = ("qwen:Male, middle-aged, powerful gravelly voice. A fiery gospel preacher shouting to the congregation, "
+            "ecstatic and booming.#42")
+VOCALS = {"intro": (PREACHER, "Brothers and sisters!"),
+          "hook": (PREACHER, "It works on my machine!"),
+          "answer": (PREACHER, "Then ship it on Friday!"),
+          "verse1": (PREACHER, "Friday at five, and the build went red!"),
+          "verse2": (PREACHER, "It passed on my laptop! That's all I said!"),
+          "cant": (PREACHER, "Can't reproduce."),
+          "close": (PREACHER, "Close the ticket."),
+          "wont": (PREACHER, "Won't fix."),
+          "ship": ("maya_angry", "<excited> Ship it!")}
 SA3_PROMPTS = {   # small-music (the breaks, 8 s, seeds 1-4) and small-sfx; the first test's sounds kept their names
     "break3": "Big beat breakbeat drum loop, fat compressed funk drum break, heavy kick and snare, 132 BPM, drums "
               "only, no bass, no melody (seed 3)",
@@ -211,60 +207,31 @@ STAB = one_shot("horn", .45, vol=54, tune=True)
 
 
 # ---------------------------------------------------------------- the vocals
-VOX_RATE = PAL / 320                      # 11 084 Hz: triggered on F-2
-VOX_NOTE = "F-2"
+VOX_RATE = PAL / 254                      # 13 964 Hz: triggered on A-2
+VOX_NOTE = "A-2"
 
 
-def glue(x, sr):
-    """The voice into a big beat record: band-limited, compressed, a little saturated, a dotted-eighth echo."""
-    x = signal.sosfilt(signal.butter(2, [180, 5200], btype="band", fs=sr, output="sos"), x)
-    env = np.sqrt(signal.sosfilt(signal.butter(1, 12, fs=sr, output="sos"), x ** 2) + 1e-12)
-    thr = .2 * env.max()
-    x = x * np.where(env > thr, (env / thr) ** (1 / 4 - 1), 1.0)       # 4:1: up front, as a sampled shout is
-    x = np.tanh(3.0 * x / np.abs(x).max()) / np.tanh(3.0)
+def shout(x, sr):
+    """A shouted line into a big beat record: band-limited, driven into tanh, a dotted-eighth echo (as auditioned)."""
+    x = signal.sosfilt(signal.butter(2, [150, 6500], btype="band", fs=sr, output="sos"), x)
+    x = np.tanh(2.0 * x / np.abs(x).max()) / np.tanh(2.0)
     d = int(3 * SIX * sr)
-    echo = np.zeros_like(x)
-    for k, g in ((1, .25), (2, .12)):
-        echo[k * d:] += g * x[:-k * d]
-    echo = signal.sosfilt(signal.butter(1, 2200, fs=sr, output="sos"), echo)
-    return x + echo
+    y = np.zeros(len(x) + 2 * d)
+    for k, g in ((0, 1.0), (1, .22), (2, .10)):
+        y[k * d:k * d + len(x)] += g * x
+    return y
 
 
-def aligned(name, twin):
-    """A YingMusic take moved onto its SoulX twin's grid (the envelopes' cross-correlation: 5-40 ms)."""
-    y, sr = read(os.path.join(STEMS, f"womm_{name}.wav"))
-    s, ss = read(os.path.join(STEMS, f"womm_{twin}_svs.wav"))
-    e = lambda v, r: np.convolve(np.abs(signal.resample_poly(v, 1000, r)), np.ones(10) / 10, "same")
-    ey, es = e(y, sr), e(s, ss)
-    lag = int(np.argmax(signal.correlate(ey - ey.mean(), es - es.mean(), "full"))) - (len(es) - 1)
-    lag = max(0, min(lag, 60))
-    return y[int(lag / 1000 * sr):], sr
+def vox(k, tail=.35):
+    """A line as a sample: the shout, its echo cut `tail` seconds after the voice ends."""
+    x, sr = read(os.path.join(STEMS, f"womm_preach_{k}.wav"))
+    y = shout(x, sr)[:int((len(x) / sr + tail) * sr)]
+    y = fade(at(y, sr, VOX_RATE), .002, .12, VOX_RATE)
+    return m.sample(mod.int8(y, .98), volume=64, name=VOCALS[k][1].replace("<excited> ", "")[:22].lower())
 
 
-_vox = {}
-for k, twin in (("hook", "hook"), ("answer", "hook"), ("verse", "verse"), ("chant", "chant"), ("ship", "ship")):
-    y, sr = aligned(k, twin)
-    _vox[k] = at(glue(y, sr), sr, VOX_RATE)
-PEAK = max(np.abs(v).max() for v in _vox.values())
-
-
-def vox(k, a16, b16, name):
-    """The stretch of a take from sixteenth a16 to b16 (a phrase and its tail) as a sample, one gain for all."""
-    v = _vox[k][int(a16 * SIX * VOX_RATE):int(b16 * SIX * VOX_RATE)]
-    v = fade(v, .003, .06, VOX_RATE)
-    return m.sample((v / PEAK * 127 * .98).round().clip(-128, 127).astype(np.int8), volume=62, name=name)
-
-
-HOOK1 = vox("hook", 0, 26, "it works on my machine")
-HOOK2 = vox("hook", 32, 58, "it works on my machine 2")
-ANS = vox("answer", 0, 26, "then ship it on friday")
-ANS2 = vox("answer", 32, 58, "then ship it on friday 2")
-VERSE1 = vox("verse", 0, 28, "friday at five")
-VERSE2 = vox("verse", 32, 58, "it passed on my laptop")
-CANT = vox("chant", 0, 14, "can't reproduce")
-CLOSE = vox("chant", 32, 46, "close the ticket")
-WONT = vox("chant", 48, 62, "won't fix")
-SHIP = vox("ship", 0, 24, "ship it ship it")
+INTRO_V, HOOK, ANS, VERSE1, VERSE2 = (vox(k) for k in ("intro", "hook", "answer", "verse1", "verse2"))
+CANT, CLOSE, WONT, SHIP = (vox(k) for k in ("cant", "close", "wont", "ship"))
 
 
 # ---------------------------------------------------------------- the parts
@@ -317,18 +284,18 @@ def section(acid_smp=ACID_LO, bright=ACID_MID, breaks=B_STRAIGHT, riff=RIFF, voc
     return p
 
 
-INTRO = section(brk=False, riff=SPARSE, voc=[(32, HOOK1)], fx=[(0, CROWD), (32, RISER)])
+INTRO = section(brk=False, riff=SPARSE, voc=[(8, INTRO_V), (40, HOOK)], fx=[(0, CROWD), (32, RISER)])
 INTRO.put(0, 0, None, None, "F06")
 INTRO.put(1, 0, None, None, f"F{BPM:02X}")
-A1 = section(voc=[(0, HOOK1), (32, HOOK2)], fx=[(0, CRASH), (24, STAB), (56, STAB)])
-A2 = section(acid_smp=ACID_MID, bright=ACID_HI, voc=[(0, ANS), (32, ANS2)], fx=[(14, SCRATCH), (46, SCRATCH)],
+A1 = section(voc=[(0, HOOK), (32, HOOK)], fx=[(0, CRASH), (24, STAB), (56, STAB)])
+A2 = section(acid_smp=ACID_MID, bright=ACID_HI, voc=[(0, ANS), (32, ANS)], fx=[(14, SCRATCH), (46, SCRATCH)],
              last=B_FILL[16:])
 VERSE_A = section(breaks=B_CHOP, voc=[(0, VERSE1), (32, VERSE2)], fx=[(0, CRASH)])
 VERSE_B = section(breaks=B_CHOP, acid_smp=ACID_MID, bright=ACID_HI, voc=[(0, VERSE1), (32, VERSE2)],
                   fx=[(24, STAB), (56, STAB)], last=B_FILL[16:])
-HOOK_A = section(acid_smp=ACID_MID, bright=ACID_HI, voc=[(0, HOOK1), (32, ANS2)], fx=[(0, CRASH), (30, SCRATCH)])
+HOOK_A = section(acid_smp=ACID_MID, bright=ACID_HI, voc=[(0, HOOK), (32, ANS)], fx=[(0, CRASH), (30, SCRATCH)])
 DOWN = section(brk=False, riff=SPARSE, voc=[(0, CANT), (16, CANT), (32, CLOSE), (48, WONT)], fx=[(0, CROWD)])
-BUILD = section(brk=False, acid_smp=ACID_MID, bright=ACID_HI, riff=[R1, R1, R1, R1], voc=[(32, SHIP)],
+BUILD = section(brk=False, acid_smp=ACID_MID, bright=ACID_HI, riff=[R1, R1, R1, R1], voc=[(32, SHIP), (40, SHIP), (48, SHIP), (56, SHIP)],
                 fx=[(0, RISER)])
 for r in range(0, 32, 2):                 # the roll: the snare on eighths, rising; sixteenths; then every 3 ticks
     BUILD.put(r, 0, "C-3", SNARE, f"C{16 + r:02X}")
@@ -337,23 +304,24 @@ for r in range(32, 48):
 for r in range(48, 64):
     BUILD.put(r, 0, "C-3", SNARE, "E93")       # E93: the snare again every 3 ticks (at its own volume)
 for r in (0, 2, 4, 6):                    # "it, it, it, it works on my machine": the hook's first eighth, stuttered
-    BUILD.put(r, 2, VOX_NOTE, HOOK1, f"C{36 + 4 * r:02X}")
-BUILD.put(8, 2, VOX_NOTE, HOOK1)
-DROP_A = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, HOOK1), (32, HOOK2)],
+    BUILD.put(r, 2, VOX_NOTE, HOOK, f"C{36 + 4 * r:02X}")
+BUILD.put(8, 2, VOX_NOTE, HOOK)
+DROP_A = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, HOOK), (32, HOOK), (56, SHIP)],
                  fx=[(0, HORN), (14, STAB), (30, STAB), (32, CRASH), (46, STAB), (62, SCRATCH)], acid_vol=60)
-DROP_B = section(acid_smp=ACID_HI, bright=ACID_HI, breaks=B_CHOP, voc=[(0, ANS), (32, ANS2)],
+DROP_B = section(acid_smp=ACID_HI, bright=ACID_HI, breaks=B_CHOP, voc=[(0, ANS), (24, SHIP), (32, ANS), (56, SHIP)],
                  fx=[(0, CRASH), (14, STAB), (30, SCRATCH), (46, STAB), (56, SCRATCH)], acid_vol=60)
-DROP_C = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, HOOK1), (32, SHIP)],
+DROP_C = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, HOOK), (32, SHIP), (40, SHIP), (48, SHIP), (56, SHIP)],
                  fx=[(0, CRASH), (14, STAB), (30, STAB), (32, HORN)],
                  acid_vol=60, last=B_FILL[16:])
-DROP_D = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, ANS), (32, HOOK2)],
+DROP_D = section(acid_smp=ACID_HI, bright=ACID_HI, voc=[(0, ANS), (32, HOOK)],
                  fx=[(0, CRASH), (14, STAB), (30, STAB), (46, STAB), (56, CROWD)],
                  acid_vol=60)
-END = m.pattern()                          # the last hit: crash, air horn, the acid's E, the crowd
+END = m.pattern()                          # the last hit: crash, the acid's E, "Won't fix.", the air horn, the crowd
 END.put(0, 0, "C-3", BREAK)
 END.put(4, 0, None, None, "C00")
 END.put(0, 1, "E-2", ACID_HI, "C40")
-END.put(0, 2, "C-2", CROWD)
+END.put(0, 2, VOX_NOTE, WONT)
+END.put(18, 2, "C-2", CROWD)
 END.put(0, 3, "C-3", CRASH)
 END.put(16, 3, "C-3", HORN)
 END.put(31, 0, None, None, "D00")
