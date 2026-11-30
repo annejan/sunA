@@ -33,6 +33,12 @@ MODS = [("rhythm_of_the_badge_mod", "The Rhythm Of The Badge (MOD mix)",
         ("flash_the_c6_mod", "Flash The C Six (MOD mix)",
          "Digital hardcore, 174 BPM, F minor: the song's own shouts and the 666 as 8-bit samples, a gabber kick, a "
          "jungle break, noise guitar and a chip square made in code, ProTracker effects as the glitches"),
+        ("lgtm_mod", "LGTM (MOD mix)",
+         "Happy hardcore, 170 BPM, D major: a maintainer's \"looks good to me\" sung by SoulX-Singer on the CPU as "
+         "8-bit samples, a hoover, a supersaw and M1 piano made in code"),
+        ("qtpass_party_mod", "QtPass 2.0, the party (MOD mix)",
+         "90s rave, 144 BPM, B minor: the QtPass 2.0 film's song without its vocals, M1 piano stabs, a pluck riff, "
+         "the anthem on a detuned saw, a hoover"),
         ("floppy_hardcore", "Floppy Hardcore", "Early rave, 1991 style, 134 BPM, A minor: a break, a bass, M1 piano "
          "arpeggios, orchestra hits"),
         ("minor_disk", "Minor Disk", "An Amiga demo tune, 125 BPM, A minor: drums on one channel, arpeggio chords, a "
